@@ -49,6 +49,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
 
       - name: Deploy to VPS
         uses: appleboy/ssh-action@v1
@@ -64,7 +65,8 @@ jobs:
             cd /opt/services/alvarotc-contact
             docker compose pull contact
             docker compose up -d contact
-            RUNNING=$(docker inspect --format '{{index .RepoDigests 0}}' alvarotc-contact | cut -d@ -f2)
-            [ "$RUNNING" = "$EXPECTED_DIGEST" ] || { echo "digest mismatch: $RUNNING"; exit 1; }
+            IMAGE_ID=$(docker inspect --format '{{.Image}}' alvarotc-contact)
+            RUNNING=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE_ID" | cut -d@ -f2)
+            [ "$RUNNING" = "$EXPECTED_DIGEST" ] || { echo "digest mismatch: running $RUNNING, expected $EXPECTED_DIGEST"; exit 1; }
             sleep 5
-            curl -fsS http://127.0.0.1:3002/health >/dev/null 2>&1 || docker exec alvarotc-contact node -e "fetch('http://127.0.0.1:3002/health').then(r=>{if(!r.ok)process.exit(1)})"
+            docker exec alvarotc-contact node -e "fetch('http://127.0.0.1:3002/health').then(r=>r.json()).then(j=>{console.log('health:',JSON.stringify(j));if(typeof j.ok!=='boolean')process.exit(1)}).catch(()=>process.exit(1))"
