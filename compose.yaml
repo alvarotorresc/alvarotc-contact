@@ -1,0 +1,31 @@
+services:
+  protonmail-bridge:
+    image: shenxn/protonmail-bridge:latest
+    container_name: protonmail-bridge
+    restart: unless-stopped
+    volumes:
+      - protonmail-bridge:/root
+    networks:
+      - mail
+
+  contact:
+    image: ghcr.io/alvarotorresc/alvarotc-contact:latest
+    container_name: alvarotc-contact
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SMTP_HOST: protonmail-bridge
+      SMTP_PORT: '25'
+    depends_on:
+      - protonmail-bridge
+    networks:
+      - mail
+      - proxy
+
+volumes:
+  protonmail-bridge:
+
+networks:
+  mail:
+  proxy:
+    external: true
