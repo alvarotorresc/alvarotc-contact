@@ -25,6 +25,7 @@ function makeApp(overrides: Partial<Parameters<typeof createApp>[0]> = {}) {
   const fm = fakeMailer();
   const app = createApp({
     mailer: fm.mailer,
+    guard: createRateLimiter({ limit: 100, windowMs: 3_600_000, now: () => now }),
     limiter: createRateLimiter({ limit: 2, windowMs: 3_600_000, now: () => now }),
     allowedOrigins: ['https://alvarotc.com'],
     mail: { from: 'me@proton.me', to: 'hello@alvarotc.com' },
@@ -100,6 +101,41 @@ describe('POST /send', () => {
     expect(await res.json()).toEqual({ ok: false, error: 'send_failed' });
   });
 
+  it('answers 413 for an oversized body and sends nothing', async () => {
+    const { app, fm } = makeApp();
+    const big = 'x'.repeat(40 * 1024);
+    const res = await post(app, big);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ ok: false, error: 'too_large' });
+    expect(fm.sent).toHaveLength(0);
+  });
+
+  it('does not let validation failures consume the send budget', async () => {
+    const { app } = makeApp({
+      limiter: createRateLimiter({ limit: 2, windowMs: 3_600_000, now: () => now }),
+    });
+    for (let i = 0; i < 3; i++) {
+      const res = await post(app, { ...payload, from: 'bad' });
+      expect(res.status).toBe(400);
+    }
+    expect((await post(app, payload)).status).toBe(200);
+    expect((await post(app, payload)).status).toBe(200);
+    const third = await post(app, payload);
+    expect(third.status).toBe(429);
+    expect(await third.json()).toEqual({ ok: false, error: 'rate_limited' });
+  });
+
+  it('caps requests with the guard before parsing the body', async () => {
+    const { app } = makeApp({
+      guard: createRateLimiter({ limit: 2, windowMs: 3_600_000, now: () => now }),
+    });
+    expect((await post(app, payload)).status).toBe(200);
+    expect((await post(app, payload)).status).toBe(200);
+    const third = await post(app, '{not json');
+    expect(third.status).toBe(429);
+    expect(await third.json()).toEqual({ ok: false, error: 'rate_limited' });
+  });
+
   it('sets CORS headers only for allowed origins', async () => {
     const { app } = makeApp();
     const ok = await post(app, payload);
@@ -137,5 +173,18 @@ describe('GET /health', () => {
     await app.request('/health');
     await app.request('/health');
     expect(fm.verifyCalls()).toBe(1);
+  });
+
+  it('answers 500 when the mailer verify rejects, not an unhandled rejection', async () => {
+    const mailer: Mailer = {
+      async send() {},
+      async verify() {
+        throw new Error('bridge unreachable');
+      },
+    };
+    const { app } = makeApp({ mailer });
+    const res = await app.request('/health');
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, error: 'server_error' });
   });
 });

@@ -89,4 +89,29 @@ describe('parseContactRequest', () => {
   it('honours a custom minimum fill time', () => {
     expect(parseContactRequest({ ...valid, t: now - 500 }, now, 400).ok).toBe(true);
   });
+
+  it('accepts elapsed as the fill time when present, ignoring t', () => {
+    expect(parseContactRequest({ ...valid, t: undefined, elapsed: 5000 }, now).ok).toBe(true);
+  });
+
+  it('rejects elapsed below the minimum fill time as too_fast', () => {
+    expect(parseContactRequest({ ...valid, t: undefined, elapsed: 500 }, now)).toEqual({
+      ok: false,
+      error: 'too_fast',
+    });
+  });
+
+  it('rejects a t far in the future as clock_skew', () => {
+    expect(parseContactRequest({ ...valid, t: now + 60_000 }, now)).toEqual({
+      ok: false,
+      error: 'clock_skew',
+    });
+  });
+
+  it('treats a t slightly in the future, within tolerance, as too_fast', () => {
+    expect(parseContactRequest({ ...valid, t: now + 2000 }, now)).toEqual({
+      ok: false,
+      error: 'too_fast',
+    });
+  });
 });

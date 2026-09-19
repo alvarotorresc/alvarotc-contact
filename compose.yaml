@@ -1,12 +1,17 @@
 services:
   protonmail-bridge:
-    image: shenxn/protonmail-bridge:latest
+    image: shenxn/protonmail-bridge:3.19.0-build
     container_name: protonmail-bridge
     restart: unless-stopped
     volumes:
       - protonmail-bridge:/root
     networks:
       - mail
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
 
   contact:
     image: ghcr.io/alvarotorresc/alvarotc-contact:latest
@@ -16,11 +21,18 @@ services:
     environment:
       SMTP_HOST: protonmail-bridge
       SMTP_PORT: '25'
+      PORT: '3002'
+    mem_limit: 256m
     depends_on:
       - protonmail-bridge
     networks:
       - mail
       - proxy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
 
 volumes:
   protonmail-bridge:

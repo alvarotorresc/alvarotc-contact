@@ -18,6 +18,7 @@ function numberEnv(name: string, fallback: number): number {
 }
 
 const port = numberEnv('PORT', 3002);
+const rateWindowMs = numberEnv('RATE_WINDOW_MS', 3_600_000);
 
 const app = createApp({
   mailer: createSmtpMailer({
@@ -26,9 +27,14 @@ const app = createApp({
     user: required('SMTP_USER'),
     pass: required('SMTP_PASS'),
   }),
+  guard: createRateLimiter({
+    limit: numberEnv('RATE_GUARD', 60),
+    windowMs: rateWindowMs,
+    now: Date.now,
+  }),
   limiter: createRateLimiter({
     limit: numberEnv('RATE_LIMIT', 5),
-    windowMs: numberEnv('RATE_WINDOW_MS', 3_600_000),
+    windowMs: rateWindowMs,
     now: Date.now,
   }),
   allowedOrigins: (process.env.ALLOWED_ORIGINS ?? 'https://alvarotc.com,https://www.alvarotc.com')
@@ -41,4 +47,11 @@ const app = createApp({
   now: Date.now,
 });
 
-serve({ fetch: app.fetch, port }, () => log('listening', { port }));
+const server = serve({ fetch: app.fetch, port }, () => log('listening', { port }));
+
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    log('shutdown', { signal });
+    server.close(() => process.exit(0));
+  });
+}

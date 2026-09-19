@@ -50,6 +50,9 @@ export function createSmtpMailer(env: SmtpEnv): Mailer {
     secure: false,
     auth: { user: env.user, pass: env.pass },
     tls: { rejectUnauthorized: false },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
   });
   return {
     async send(message) {

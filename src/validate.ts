@@ -1,12 +1,14 @@
 import { z } from 'zod';
 
 export const MIN_FILL_MS_DEFAULT = 3000;
+const CLOCK_SKEW_TOLERANCE_MS = 5000;
 
 export type ContactData = { from: string; subject: string; body: string };
 export type ContactError =
   | 'invalid_json'
   | 'honeypot'
   | 'too_fast'
+  | 'clock_skew'
   | 'invalid_email'
   | 'subject_length'
   | 'body_length'
@@ -20,6 +22,7 @@ const shape = z.object({
   body: z.string(),
   website: z.string().optional(),
   t: z.unknown().optional(),
+  elapsed: z.unknown().optional(),
 });
 
 export function parseContactRequest(
@@ -34,8 +37,21 @@ export function parseContactRequest(
     return { ok: false, error: 'honeypot' };
   }
 
-  const opened = typeof raw.t === 'number' ? raw.t : Number(raw.t);
-  if (!Number.isFinite(opened) || nowMs - opened < minFillMs) {
+  let fillMs: number;
+  if (typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed)) {
+    fillMs = raw.elapsed;
+  } else {
+    const opened = typeof raw.t === 'number' ? raw.t : Number(raw.t);
+    if (!Number.isFinite(opened)) {
+      fillMs = -Infinity;
+    } else if (opened > nowMs + CLOCK_SKEW_TOLERANCE_MS) {
+      return { ok: false, error: 'clock_skew' };
+    } else {
+      fillMs = nowMs - opened;
+    }
+  }
+
+  if (!Number.isFinite(fillMs) || fillMs < minFillMs) {
     return { ok: false, error: 'too_fast' };
   }
 

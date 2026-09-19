@@ -1,12 +1,16 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
 import { parseContactRequest } from './validate.js';
 import { buildContactMail, type Mailer } from './mailer.js';
 import { hashIp, type RateLimiter } from './rate-limit.js';
 import { log } from './log.js';
 
+const MAX_BODY_BYTES = 32 * 1024;
+
 export interface AppDeps {
   mailer: Mailer;
+  guard: RateLimiter;
   limiter: RateLimiter;
   allowedOrigins: string[];
   mail: { from: string; to: string };
@@ -21,6 +25,8 @@ export function createApp(deps: AppDeps) {
   const healthTtl = deps.healthTtlMs ?? 60_000;
   let health: { at: number; smtp: boolean } | null = null;
 
+  app.onError((_err, c) => c.json({ ok: false, error: 'server_error' }, 500));
+
   app.use(
     '/send',
     cors({
@@ -31,11 +37,19 @@ export function createApp(deps: AppDeps) {
     }),
   );
 
+  app.use(
+    '/send',
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) => c.json({ ok: false, error: 'too_large' }, 413),
+    }),
+  );
+
   app.post('/send', async (c) => {
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
     const ipHash = hashIp(ip, deps.ipSalt);
 
-    if (!deps.limiter.hit(ipHash)) {
+    if (!deps.guard.hit(ipHash)) {
       log('rate_limited', { ip: ipHash });
       return c.json({ ok: false, error: 'rate_limited' }, 429);
     }
@@ -51,6 +65,11 @@ export function createApp(deps: AppDeps) {
     if (!parsed.ok) {
       log('rejected', { ip: ipHash, reason: parsed.error });
       return c.json({ ok: false, error: parsed.error }, 400);
+    }
+
+    if (!deps.limiter.hit(ipHash)) {
+      log('rate_limited', { ip: ipHash });
+      return c.json({ ok: false, error: 'rate_limited' }, 429);
     }
 
     try {
