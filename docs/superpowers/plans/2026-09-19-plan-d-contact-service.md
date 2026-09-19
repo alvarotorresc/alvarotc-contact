@@ -231,7 +231,10 @@ describe('parseContactRequest', () => {
       ok: false,
       error: 'too_fast',
     });
-    expect(parseContactRequest({ ...valid, t: 'abc' }, now)).toEqual({ ok: false, error: 'too_fast' });
+    expect(parseContactRequest({ ...valid, t: 'abc' }, now)).toEqual({
+      ok: false,
+      error: 'too_fast',
+    });
   });
 
   it('validates the email', () => {
@@ -535,7 +538,11 @@ describe('buildContactMail', () => {
   it('strips newlines from the subject and the reply-to to prevent header injection', () => {
     const m = buildContactMail(
       { from: 'me@proton.me', to: 'hello@alvarotc.com' },
-      { from: 'jane@company.com', subject: 'Hi\r\nBcc: x@y.z', body: 'Hello there, long enough body.' },
+      {
+        from: 'jane@company.com',
+        subject: 'Hi\r\nBcc: x@y.z',
+        body: 'Hello there, long enough body.',
+      },
     );
     expect(m.subject).toBe('[contact form] Hi Bcc: x@y.z');
   });
@@ -593,7 +600,11 @@ const payload = {
   t: now - 10_000,
 };
 
-function post(app: ReturnType<typeof createApp>, body: unknown, headers: Record<string, string> = {}) {
+function post(
+  app: ReturnType<typeof createApp>,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
   return app.request('/send', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: 'https://alvarotc.com', ...headers },
@@ -724,7 +735,10 @@ function singleLine(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
-export function buildContactMail(cfg: { from: string; to: string }, data: ContactData): MailMessage {
+export function buildContactMail(
+  cfg: { from: string; to: string },
+  data: ContactData,
+): MailMessage {
   const replyTo = singleLine(data.from);
   return {
     from: cfg.from,
@@ -1007,7 +1021,7 @@ contact.alvarotc.com {
 
 - [ ] **Step 4: `README.md`**
 
-```md
+````md
 # alvarotc-contact
 
 Contact form backend for alvarotc.com. One endpoint, no database, no third party reads the message.
@@ -1031,6 +1045,7 @@ npm run dev
 curl -X POST localhost:3002/send -H 'content-type: application/json' -H 'origin: https://alvarotc.com' \
   -d '{"from":"jane@company.com","subject":"Hi","body":"Long enough body here.","website":"","t":0}'
 ```
+````
 
 ## VPS runbook (first deploy)
 
@@ -1049,7 +1064,8 @@ curl -X POST localhost:3002/send -H 'content-type: application/json' -H 'origin:
 ## Updating
 
 CI builds and pushes `ghcr.io/alvarotorresc/alvarotc-contact:latest` and `:sha-<commit>` on every push to `main`, then deploys over SSH (`.github/workflows/deploy.yml`). Rollback: `docker compose pull contact` with a pinned `sha-` tag in `compose.yaml`.
-```
+
+````
 
 - [ ] **Step 5: Comprobar la imagen**
 
@@ -1062,7 +1078,7 @@ Expected: `{"ok":false,"smtp":false}` con código 503 (no hay Bridge), lo que de
 ```bash
 git add Dockerfile .dockerignore compose.yaml deploy README.md
 git commit -m "chore: docker image, compose with proton bridge, caddy snippet and runbook"
-```
+````
 
 ---
 
