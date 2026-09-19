@@ -36,6 +36,8 @@ curl -X POST localhost:3002/send -H 'content-type: application/json' -H 'origin:
 6. `curl https://contact.alvarotc.com/health` must answer `{"ok":true,"smtp":true}`.
 7. Add `https://contact.alvarotc.com/health` to Upptime.
 
+Docker's own health status follows `/health`, so `docker ps` shows the `contact` container as `unhealthy` whenever Proton Mail Bridge is not logged in or is reconnecting (after a reboot, for example). That is expected. The JSON body of `https://contact.alvarotc.com/health` is the source of truth, and Upptime watches that.
+
 ## Updating
 
 CI builds and pushes `ghcr.io/alvarotorresc/alvarotc-contact:latest` and `:sha-<commit>` on every push to `main`, then deploys over SSH (`.github/workflows/deploy.yml`). Rollback: `docker compose pull contact` with a pinned `sha-` tag in `compose.yaml`.

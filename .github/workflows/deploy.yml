@@ -1,0 +1,70 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: deploy-contact
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/alvarotc-contact
+          tags: |
+            type=raw,value=sha-${{ github.event.workflow_run.head_sha }},priority=1000
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Deploy to VPS
+        uses: appleboy/ssh-action@v1
+        env:
+          EXPECTED_DIGEST: ${{ steps.build.outputs.digest }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          envs: EXPECTED_DIGEST
+          script: |
+            set -euo pipefail
+            cd /opt/services/alvarotc-contact
+            docker compose pull contact
+            docker compose up -d contact
+            RUNNING=$(docker inspect --format '{{index .RepoDigests 0}}' alvarotc-contact | cut -d@ -f2)
+            [ "$RUNNING" = "$EXPECTED_DIGEST" ] || { echo "digest mismatch: $RUNNING"; exit 1; }
+            sleep 5
+            curl -fsS http://127.0.0.1:3002/health >/dev/null 2>&1 || docker exec alvarotc-contact node -e "fetch('http://127.0.0.1:3002/health').then(r=>{if(!r.ok)process.exit(1)})"
