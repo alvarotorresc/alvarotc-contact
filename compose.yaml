@@ -5,6 +5,12 @@ services:
     restart: unless-stopped
     volumes:
       - protonmail-bridge:/root
+      # Bridge auto-updates itself into this folder and the updated binary needs
+      # libraries the 3.19.0 image lacks (libfido2). An empty read-only tmpfs
+      # keeps the bundled 3.19.0 running.
+      - type: tmpfs
+        target: /root/.local/share/protonmail/bridge-v3/updates
+        read_only: true
     networks:
       - mail
     logging:

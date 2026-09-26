@@ -56,9 +56,12 @@ curl -X POST localhost:3002/send -H 'content-type: application/json' -H 'origin:
    ```bash
    docker compose up -d protonmail-bridge
    docker compose stop protonmail-bridge
-   docker run --rm -it -v alvarotc-contact_protonmail-bridge:/root shenxn/protonmail-bridge:3.19.0-build init
+   docker run --rm -it -v alvarotc-contact_protonmail-bridge:/root \
+     --tmpfs /root/.local/share/protonmail/bridge-v3/updates:ro \
+     shenxn/protonmail-bridge:3.19.0-build init
    ```
-   Inside the Bridge CLI: `login`, follow the prompts through 2FA, then `info` to read the SMTP username and the Bridge password. Put them in `.env` as `SMTP_USER` and `SMTP_PASS`, and your Proton address in `MAIL_FROM`. Exit with `exit`.
+   The read-only `updates` tmpfs (also in `compose.yaml`) stops Bridge from auto-updating itself
+   into a binary that the 3.19.0 image cannot run (it needs `libfido2`). Inside the Bridge CLI: `login`, follow the prompts through 2FA, then `info` to read the SMTP username and the Bridge password. Put them in `.env` as `SMTP_USER` and `SMTP_PASS`, and your Proton address in `MAIL_FROM`. Exit with `exit`.
 5. **Image access**: after the first CI run on `main` publishes the package, either make `ghcr.io/alvarotorresc/alvarotc-contact` public (GitHub, Packages -> package settings -> Change visibility) or run `docker login ghcr.io` on the VPS with a PAT that has `read:packages`. The image owner `alvarotorresc` in `compose.yaml` must equal the GitHub repository owner.
 6. **GitHub**: create the repo `alvarotorresc/alvarotc-contact`, add the secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key of a deploy user that can run `docker compose` in that directory) and `VPS_SSH_FINGERPRINT` (`ssh-keyscan -t ed25519 <host> | ssh-keygen -lf -` on your own machine, use the SHA256 value). Push `main`. CI builds the image; the Deploy job pulls and starts it on the VPS.
 7. **Caddy**: append `deploy/Caddyfile.snippet` to the VPS Caddyfile and `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`.
