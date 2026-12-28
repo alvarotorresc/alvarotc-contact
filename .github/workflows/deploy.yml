@@ -54,22 +54,21 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           provenance: false
 
+      # The key can only run the deploy command of this service on the VPS (forced command),
+      # which takes the digest pushed above, starts it and waits until it is healthy.
       - name: Deploy to VPS
-        uses: appleboy/ssh-action@v1
         env:
-          EXPECTED_DIGEST: ${{ steps.build.outputs.digest }}
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          fingerprint: ${{ secrets.VPS_SSH_FINGERPRINT }}
-          envs: EXPECTED_DIGEST
-          script: |
-            set -euo pipefail
-            cd /opt/services/alvarotc-contact
-            docker compose pull contact
-            docker compose up -d contact
-            IMAGE_ID=$(docker inspect --format '{{.Image}}' alvarotc-contact)
-            docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE_ID" | grep -Fq "@$EXPECTED_DIGEST" || { echo "digest mismatch: expected $EXPECTED_DIGEST"; docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE_ID"; exit 1; }
-            sleep 5
-            docker exec alvarotc-contact node -e "fetch('http://127.0.0.1:3002/health').then(r=>r.json()).then(j=>{console.log('health:',JSON.stringify(j));if(typeof j.ok!=='boolean')process.exit(1)}).catch(()=>process.exit(1))"
+          DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "${dir:?}"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
+            -o HostKeyAlias=vps -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            "deploy@$VPS_HOST" "$DIGEST"
